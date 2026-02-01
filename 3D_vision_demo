@@ -1,0 +1,161 @@
+import numpy as np
+import cv2 as cv
+from matplotlib import pyplot as plt
+
+# Load and visualize image pair
+# you may try other image pairs (already present in the images/ folder)
+
+img1 = cv.imread(r'Rubik1.pgm')
+img2 = cv.imread(r'Rubik2.pgm')
+
+# convert to grayscale
+gray1 = cv.cvtColor(img1, cv.COLOR_BGR2GRAY)
+gray2 = cv.cvtColor(img2, cv.COLOR_BGR2GRAY)
+
+plt.figure(figsize=(12,5))
+plt.subplot(121)
+plt.imshow(cv.cvtColor(img1, cv.COLOR_BGR2RGB))
+plt.title("Left Image")
+plt.axis('off')
+
+plt.subplot(122)
+plt.imshow(cv.cvtColor(img2, cv.COLOR_BGR2RGB))
+plt.title("Right Image")
+plt.axis('off')
+plt.show()
+
+
+
+# Detect keypoints and compute descriptors
+
+sift = cv.SIFT_create()
+
+kp1, des1 = sift.detectAndCompute(gray1, None)
+kp2, des2 = sift.detectAndCompute(gray2, None)
+
+print("Keypoints left:", len(kp1))
+print("Keypoints right:", len(kp2))
+
+
+
+
+
+
+# Match descriptors using BFMatcher and Lowe ratio test
+
+bf = cv.BFMatcher()
+matches = bf.knnMatch(des1, des2, k=2)
+
+good_matches = []
+for m,n in matches:
+    if m.distance < 0.75 * n.distance:
+        good_matches.append(m)
+
+print("Good matches:", len(good_matches))
+
+
+
+# Extract matched point coordinates
+
+pts1 = np.float32([kp1[m.queryIdx].pt for m in good_matches])
+pts2 = np.float32([kp2[m.trainIdx].pt for m in good_matches])
+
+
+
+
+
+
+
+# Estimate fundamental matrix using RANSAC
+
+F, mask = cv.findFundamentalMat(pts1, pts2, cv.FM_RANSAC)
+
+pts1 = pts1[mask.ravel()==1]
+pts2 = pts2[mask.ravel()==1]
+
+print("Fundamental Matrix:\n", F)
+
+
+
+
+# Compare with OpenCV default estimation
+
+F_cv, _ = cv.findFundamentalMat(pts1, pts2, cv.FM_8POINT)
+print("OpenCV Fundamental Matrix:\n", F_cv)
+
+
+
+
+
+
+# Function to draw epipolar lines
+
+def drawlines(img1, img2, lines, pts1, pts2):
+    r,c,_ = img1.shape
+    img1 = img1.copy()
+    img2 = img2.copy()
+
+    for r_line, pt1, pt2 in zip(lines, pts1, pts2):
+        color = tuple(np.random.randint(0,255,3).tolist())
+        x0,y0 = map(int, [0, -r_line[2]/r_line[1]])
+        x1,y1 = map(int, [c, -(r_line[2]+r_line[0]*c)/r_line[1]])
+        img1 = cv.line(img1, (x0,y0), (x1,y1), color, 1)
+        img1 = cv.circle(img1, tuple(pt1.astype(int)), 5, color, -1)
+        img2 = cv.circle(img2, tuple(pt2.astype(int)), 5, color, -1)
+    return img1,img2
+
+
+
+
+
+# Find epilines corresponding to points in right image (second image)
+# drawing lines on left image
+
+lines1 = cv.computeCorrespondEpilines(pts2.reshape(-1,1,2), 2, F)
+lines1 = lines1.reshape(-1,3)
+
+img5, img6 = drawlines(img1, img2, lines1, pts1, pts2)
+
+plt.figure(figsize=(12,5))
+plt.subplot(121)
+plt.imshow(cv.cvtColor(img5, cv.COLOR_BGR2RGB))
+plt.title("Epilines in Left Image")
+plt.axis('off')
+
+plt.subplot(122)
+plt.imshow(cv.cvtColor(img6, cv.COLOR_BGR2RGB))
+plt.title("Points in Right Image")
+plt.axis('off')
+plt.show()
+
+
+
+
+
+
+
+
+# Find epilines corresponding to points in left image (first image)
+# drawing lines on right image
+
+lines2 = cv.computeCorrespondEpilines(pts1.reshape(-1,1,2), 1, F)
+lines2 = lines2.reshape(-1,3)
+
+img3, img4 = drawlines(img2, img1, lines2, pts2, pts1)
+
+plt.figure(figsize=(12,5))
+plt.subplot(121)
+plt.imshow(cv.cvtColor(img3, cv.COLOR_BGR2RGB))
+plt.title("Epilines in Right Image")
+plt.axis('off')
+
+plt.subplot(122)
+plt.imshow(cv.cvtColor(img4, cv.COLOR_BGR2RGB))
+plt.title("Points in Left Image")
+plt.axis('off')
+plt.show()
+
+
+
+
+
